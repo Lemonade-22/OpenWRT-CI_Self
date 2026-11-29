@@ -77,7 +77,19 @@ jobs:
 
           # workflow 改动需要 workflow 权限：优先用 PAT；PAT 也没有时上面的
           # workflow 恢复逻辑保证不会推送 workflow diff，github.token 即可推送。
-          if ! git push --retry 3 origin HEAD:main; then
+          # git push 没有 --retry 选项；并发导致 non-fast-forward 时，fetch+rebase 后重试。
+          PUSH_OK=0
+          for attempt in 1 2 3 4 5; do
+            if git push origin HEAD:main; then
+              PUSH_OK=1
+              break
+            fi
+            echo "Push attempt $attempt failed; integrating origin/main and retrying..."
+            git fetch origin main || true
+            git rebase origin/main || { git rebase --abort 2>/dev/null || true; break; }
+            sleep $((attempt * 5))
+          done
+          if [ "$PUSH_OK" -ne 1 ]; then
             echo "::error::Push failed. 检查并发写入、分支保护与 UPSTREAM_SYNC_TOKEN 权限。参见 Custom/ARM64-OPhub/README.md。"
             exit 1
           fi
