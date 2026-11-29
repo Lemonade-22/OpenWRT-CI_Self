@@ -41,27 +41,44 @@ jobs:
             git commit -m "chore: sync root README from upstream"
           fi
 
+          # 本仓有大量自有定制（Custom/、各机型 workflow、Scripts/Handles.sh 等），
+          # 上游同名文件改动会撞出冲突。策略：合并上游，但冲突一律保留本地版本，
+          # 这样既吃到上游新文件/新提交，又不会覆盖自己的定制。
+          BASE_BEFORE_MERGE=$(git rev-parse HEAD)
           if git merge-base --is-ancestor upstream/main HEAD; then
             echo "Already up to date with upstream/main."
           else
-            if ! git merge --no-edit upstream/main; then
-              git diff --name-only --diff-filter=U
-              git merge --abort
-              echo "::error::Upstream merge conflict; custom changes were not overwritten. Resolve the merge manually."
-              exit 1
+            git merge --no-edit upstream/main || true
+            CONFLICTS=$(git diff --name-only --diff-filter=U)
+            if [ -n "$CONFLICTS" ]; then
+              echo "Conflict files (keeping our local versions):"
+              echo "$CONFLICTS"
+              echo "$CONFLICTS" | while IFS= read -r f; do
+                [ -n "$f" ] && git checkout --ours -- "$f" && git add -- "$f"
+              done
+              git commit --no-edit -m "chore: merge upstream, keep local customizations on conflict"
             fi
           fi
 
+          # workflow 文件归本仓：GITHUB_TOKEN / GitHub App 无权改动 workflow，
+          # 且这些文件都是本仓自有实现，全部恢复为合并前的本地版本。
+          git checkout "$BASE_BEFORE_MERGE" -- .github/workflows/
+          git add -A .github/workflows/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: keep local workflows after upstream sync"
+          fi
+
           # Rebuild the committed custom workflow from the updated upstream core.
-          # A patch conflict stops synchronization before any commits are pushed.
           python3 Scripts/Generate-Wrt-Core.py
           git add .github/workflows/WRT-CORE-SELF.yml
           if ! git diff --cached --quiet; then
             git commit -m "chore: regenerate custom WRT core after upstream sync"
           fi
 
-          if ! git push origin HEAD:main; then
-            echo "::error::Push failed. Check concurrent changes, branch protection and workflow-file write permission. If required, configure UPSTREAM_SYNC_TOKEN as documented in Custom/ARM64-OPhub/README.md."
+          # workflow 改动需要 workflow 权限：优先用 PAT；PAT 也没有时上面的
+          # workflow 恢复逻辑保证不会推送 workflow diff，github.token 即可推送。
+          if ! git push --retry 3 origin HEAD:main; then
+            echo "::error::Push failed. 检查并发写入、分支保护与 UPSTREAM_SYNC_TOKEN 权限。参见 Custom/ARM64-OPhub/README.md。"
             exit 1
           fi
 
