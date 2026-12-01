@@ -49,13 +49,26 @@ jobs:
             echo "Already up to date with upstream/main."
           else
             git merge --no-edit upstream/main || true
-            CONFLICTS=$(git diff --name-only --diff-filter=U)
-            if [ -n "$CONFLICTS" ]; then
-              echo "Conflict files (keeping our local versions):"
-              echo "$CONFLICTS"
-              echo "$CONFLICTS" | while IFS= read -r f; do
-                [ -n "$f" ] && git checkout --ours -- "$f" && git add -- "$f"
-              done
+            if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+              CONFLICTS=$(git diff --name-only --diff-filter=U)
+              if [ -n "$CONFLICTS" ]; then
+                echo "Conflict files (keeping our local versions):"
+                echo "$CONFLICTS"
+                while IFS= read -r f; do
+                  [ -n "$f" ] || continue
+                  # 冲突里的"本地版本"是 index 的 stage 2。modify/delete 型冲突
+                  # （本地删除、上游修改）没有 stage 2，直接 git checkout --ours
+                  # 会报 "path ... does not have our version" 并让整步失败，
+                  # 所以这种情况显式保留本地删除。
+                  if git cat-file -e ":2:$f" 2>/dev/null; then
+                    git checkout --ours -- "$f"
+                    git add -- "$f"
+                  else
+                    echo "  keep local deletion: $f"
+                    git rm -q -f -- "$f"
+                  fi
+                done <<< "$CONFLICTS"
+              fi
               git commit --no-edit -m "chore: merge upstream, keep local customizations on conflict"
             fi
           fi
