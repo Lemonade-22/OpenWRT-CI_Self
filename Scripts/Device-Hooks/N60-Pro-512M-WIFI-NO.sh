@@ -72,6 +72,12 @@ case "${1:-}" in
 		echo "N60 Pro: sysupgrade image $size bytes"
 		;;
 	package)
+		# 通用核心写完 release 正文后，这里补上本机的 UBI 布局；
+		# 只影响 N60 Pro 自己的 release 说明，WIFI-YES 也走这份钩子。
+		body="$source_root/release-body.md"
+		if [ -f "$body" ] && ! grep -q '^layout：' "$body"; then
+			sed -i '/^平台：/a layout：spi-nand-512MB-ubi-490MB' "$body"
+		fi
 		;;
 	*)
 		echo "Usage: $0 prepare|lint|configure|verify|verify-image|package" >&2
