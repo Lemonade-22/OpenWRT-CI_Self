@@ -292,19 +292,19 @@ jobs:
           make toolchain/install -j$(nproc) 2>&1 | tail -3
           # bpf-headers 的 generic 补丁在官方 tarball 上可能打不上（上游 stable 演进导致
           # 上下文漂移）。这些补丁只影响生成 eBPF 头文件，不影响真实内核（外部 fork 树）。
-          # 策略：先严格整体打一遍；失败则退回官方 tarball 原样——失败的 hunk 全部跳过，
+          # 策略：先用 prepare 只验补丁能否打上（不编译）；失败则退回官方 tarball 原样——失败的 hunk 全部跳过，
           # uapi 头文件（bpf.h 等）在官方源码里本来就存在且够新，足以让 mcfast 等包编译通过。
           BPF_GENERIC="target/linux/generic"
           BPF_PATCH_LOG="$GITHUB_WORKSPACE/build-reports/bpf-headers-patches.log"
           BPF_RELAXED_LOG="$GITHUB_WORKSPACE/build-reports/bpf-headers-relaxed.log"
           mkdir -p "$(dirname "$BPF_PATCH_LOG")"
           : > "$BPF_PATCH_LOG"
-          if make package/kernel/bpf-headers/compile V=s 2>&1 | tee -a "$BPF_PATCH_LOG" | tail -40; then
-            echo "bpf-headers built with generic patches applied"
+          if make package/kernel/bpf-headers/prepare V=s 2>&1 | tee -a "$BPF_PATCH_LOG" | tail -40; then
+            echo "bpf-headers generic patches apply cleanly on the kernel tarball"
           else
-            echo "::warning::bpf-headers strict patch failed; falling back to pristine uapi headers"
-            # 清掉半成品：bpf-headers 的 build dir 与已被部分打补丁的内核树
-            rm -rf build_dir/target-*/bpf-headers build_dir/target-*/linux-* 2>/dev/null || true
+            echo "::warning::bpf-headers generic patches do not apply; falling back to pristine uapi headers"
+            # 只清 bpf-headers 自己的 build dir（补丁只打在它的私有解压副本里，真实内核树不受影响）
+            rm -rf build_dir/target-*/bpf-headers 2>/dev/null || true
             # 临时移走 generic 补丁目录（backport*/pending*/hack*），让 quilt 无补丁可打；
             # 目录名由树内通配推导，不写死版本号，上游升版后自动跟随。
             BPF_MOVED=""
@@ -313,7 +313,7 @@ jobs:
               [ -d "$d" ] || continue
               mv "$d" "$d.bak" && { mkdir -p "$d"; BPF_MOVED="$BPF_MOVED ${d##*/}"; }
             done
-            make package/kernel/bpf-headers/compile V=s > "$BPF_RELAXED_LOG" 2>&1
+            make package/kernel/bpf-headers/prepare V=s > "$BPF_RELAXED_LOG" 2>&1
             rc=$?
             tail -40 "$BPF_RELAXED_LOG" || true
             # 无论成败都恢复补丁目录，保持工作树干净
@@ -324,11 +324,11 @@ jobs:
               fi
             done
             if [ "$rc" -ne 0 ]; then
-              echo "::error::bpf-headers failed even without generic patches; real build error"
+              echo "::error::bpf-headers prepare failed even without generic patches; real build error"
               tail -120 "$BPF_RELAXED_LOG" || true
               exit 1
             fi
-            echo "::warning::bpf-headers built with pristine uapi headers (generic patches skipped)"
+            echo "::warning::bpf-headers prepared with pristine uapi headers (generic patches skipped)"
           fi
           mkdir -p $GITHUB_WORKSPACE/build-reports
           make -j$(nproc) BUILD_TIME_LOG="$GITHUB_WORKSPACE/build-reports/parallel.tsv" || \
