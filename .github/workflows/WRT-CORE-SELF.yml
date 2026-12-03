@@ -280,7 +280,10 @@ jobs:
                 KVER_HASH="$(sha256sum "dl/$KVER_TAR" | cut -d" " -f1)"
                 echo "kernel $KVER tarball sha256: $KVER_HASH"
                 sed -i "s|^${HASH_LINE} = .*|${HASH_LINE} = ${KVER_HASH}|" "target/linux/generic/kernel-${KVER_MAJOR}"
-                grep "^${HASH_LINE} = " "target/linux/generic/kernel-${KVER_MAJOR}" || true
+                if ! grep -q "^${HASH_LINE} = " "target/linux/generic/kernel-${KVER_MAJOR}"; then
+                  echo "::error::hash backfill did not land: ${HASH_LINE} missing in kernel-${KVER_MAJOR}"
+                  exit 1
+                fi
               fi
             fi
           fi

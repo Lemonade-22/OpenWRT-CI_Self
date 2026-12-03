@@ -142,7 +142,7 @@ index c57e99d..c7ff503 100644
          run: |
            cd ./wrt/
  
-@@ -212,11 +257,92 @@ jobs:
+@@ -212,11 +257,95 @@ jobs:
        - name: Compile Firmware
          if: ${{ !inputs.WRT_TEST }}
          run: |
@@ -171,7 +171,10 @@ index c57e99d..c7ff503 100644
 +                KVER_HASH="$(sha256sum "dl/$KVER_TAR" | cut -d" " -f1)"
 +                echo "kernel $KVER tarball sha256: $KVER_HASH"
 +                sed -i "s|^${HASH_LINE} = .*|${HASH_LINE} = ${KVER_HASH}|" "target/linux/generic/kernel-${KVER_MAJOR}"
-+                grep "^${HASH_LINE} = " "target/linux/generic/kernel-${KVER_MAJOR}" || true
++                if ! grep -q "^${HASH_LINE} = " "target/linux/generic/kernel-${KVER_MAJOR}"; then
++                  echo "::error::hash backfill did not land: ${HASH_LINE} missing in kernel-${KVER_MAJOR}"
++                  exit 1
++                fi
 +              fi
 +            fi
 +          fi
@@ -236,7 +239,7 @@ index c57e99d..c7ff503 100644
  
        - name: Collect Build Reports
          if: ${{ !inputs.WRT_TEST && always() }}
-@@ -264,9 +375,8 @@ jobs:
+@@ -264,9 +378,8 @@ jobs:
            cp -f ./.config ./upload/Config-"$WRT_CONFIG"-"$WRT_INFO"-"$WRT_BRANCH"-"$WRT_DATE".txt
  
            if [[ "$WRT_TEST" != 'true' ]]; then
@@ -248,7 +251,7 @@ index c57e99d..c7ff503 100644
              find ./bin/targets/ -iregex ".*\(buildinfo\|json\|sha256sums\|packages\)$" -exec rm -rf {} +
  
              for FILE in $(find ./bin/targets/ -type f -iname "*$WRT_TARGET*") ; do
-@@ -281,33 +391,45 @@ jobs:
+@@ -281,33 +394,45 @@ jobs:
              make clean -j$(nproc)
            fi
  
