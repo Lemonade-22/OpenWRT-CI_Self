@@ -8,3 +8,25 @@ CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_netcore_n60-pro=y
 # 额外内核组件
 CONFIG_PACKAGE_kmod-cryptodev=y
 CONFIG_PACKAGE_kmod-tls=y
+
+# zte-mesh 控制器（master 角色）：luci 前端 + 它自己拉的 kmod。
+# 控制器只跑用户态组网逻辑，不碰任何无线硬件，所以 WIFI-NO 版同样需要。
+# 32 位 ARM 兼容层不在这里写：CONFIG_KERNEL_* 会被 make defconfig 静默丢弃，
+# 由 Scripts/kernel_compat.py 对 N60 Pro 单独注册 CONFIG_KERNEL_COMPAT。
+CONFIG_PACKAGE_kmod-veth=y
+CONFIG_PACKAGE_zte-mesh=y
+# launcher 出 /usr/libexec/zte-mesh/{ns-run,mesh-search}（arch aarch64_cortex-a53）；
+# luci-app-zte-mesh 只依赖 +zte-mesh，不会把它带上，缺它 zte-mesh.init 起不来。
+CONFIG_PACKAGE_zte-mesh-launcher=y
+CONFIG_PACKAGE_luci-app-zte-mesh=y
+
+# zte-mesh 的 mesh 隧道压在 bbr 上压抖动；launcher 的 ns-run 还要用 tc 给沙箱网卡
+# 下调度规则，kmod-sched 提供 sch_* / cls_*。两个都是纯内核模块，不碰无线硬件。
+CONFIG_PACKAGE_kmod-tcp-bbr=y
+CONFIG_PACKAGE_kmod-sched=y
+# tc 二进制：iproute2 的 Makefile 把 tc 拆成 tc-tiny / tc-full / tc-bpf，没有叫 "tc" 的
+# 构建目标，写 CONFIG_PACKAGE_tc=y 只会被 defconfig 静默丢掉。ns-run 用的是 filter/qdisc
+# 一组组合参数，取 tc-full（和 Config/ZTE-SR1010.txt 的选法一致）。
+# ip-full 在 Config/GENERAL.txt 里已经选了；这里显式再写一次，GENERAL 将来变动时不会静默失效。
+CONFIG_PACKAGE_tc-full=y
+CONFIG_PACKAGE_ip-full=y
